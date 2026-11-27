@@ -167,8 +167,8 @@ internal sealed class NetEase : IMusicPlayer
         _cachedIdentity = identity;
         _cachedTitle    = track.Name;
         _cachedArtists  = string.Join(',', track.Artists.Select(x => x.Singer));
-        _cachedAlbum    = track.Album.Name;
-        _cachedCover    = track.Album.Cover;
+        _cachedAlbum    = track.Album?.Name ?? string.Empty;
+        _cachedCover    = track.Album?.GetCoverUrl() ?? string.Empty;
 
         return true;
     }
@@ -241,14 +241,44 @@ internal sealed class NetEase : IMusicPlayer
 file record NetEasePlaylistTrackArtist([property: JsonPropertyName("name")] string Singer);
 
 file record NetEasePlaylistTrackAlbum(
-    [property: JsonPropertyName("name")]  string Name,
-    [property: JsonPropertyName("cover")] string Cover);
+    [property: JsonPropertyName("name")] string? Name,
+    [property: JsonPropertyName("cover")] string? Cover,
+    [property: JsonPropertyName("picUrl")] string? PicUrl,
+    [property: JsonPropertyName("override")] NetEasePlaylistTrackAlbumOverride? Override)
+{
+    public string GetCoverUrl()
+    {
+        var cover = Cover;
+        if (string.IsNullOrWhiteSpace(cover))
+        {
+            cover = PicUrl;
+        }
+
+        if (string.IsNullOrWhiteSpace(cover))
+        {
+            cover = Override?.ImageUrl;
+        }
+
+        var url = cover.NormalizeCoverUrl();
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && string.IsNullOrEmpty(uri.Query) &&
+            (uri.Host.Equals("music.126.net", StringComparison.OrdinalIgnoreCase) ||
+             uri.Host.EndsWith(".music.126.net", StringComparison.OrdinalIgnoreCase)))
+        {
+            var fragment = url.IndexOf('#');
+            return url.Insert(fragment < 0 ? url.Length : fragment, "?param=512y512");
+        }
+
+        return url;
+    }
+}
+
+file record NetEasePlaylistTrackAlbumOverride([property: JsonPropertyName("imageUrl")] string? ImageUrl);
 
 file record NetEasePlaylistTrack(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("artists")]
     NetEasePlaylistTrackArtist[] Artists,
-    [property: JsonPropertyName("album")] NetEasePlaylistTrackAlbum Album);
+    [property: JsonPropertyName("album")] NetEasePlaylistTrackAlbum? Album);
 
 file record NetEasePlaylistItem(
     [property: JsonPropertyName("id")]    string               Identity,

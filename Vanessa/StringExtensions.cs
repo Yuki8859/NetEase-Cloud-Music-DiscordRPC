@@ -1,9 +1,22 @@
+using System;
 using System.Text;
 
 namespace Kxnrl.Vanessa;
 
 internal static class StringExtensions
 {
+    public static string NormalizeCoverUrl(this string? value)
+    {
+        var url = value?.Trim() ?? string.Empty;
+        if (url.StartsWith("//", StringComparison.Ordinal))
+        {
+            return "https:" + url;
+        }
+
+        const string http = "http://";
+        return url.StartsWith(http, StringComparison.OrdinalIgnoreCase) ? "https://" + url[http.Length..] : url;
+    }
+
     /// <summary>
     ///     Truncates a string to fit within <paramref name="maxBytes" /> UTF-8 bytes,
     ///     appending "..." when truncated. Cuts on rune boundaries, never splitting surrogate pairs.

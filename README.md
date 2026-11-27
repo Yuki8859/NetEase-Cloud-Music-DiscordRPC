@@ -6,8 +6,6 @@
   将网易云音乐或 QQ 音乐的播放动态同步到 Discord Rich Presence。
 * Show playback status and progress in real time.<br>
   实时显示播放状态和进度。
-* Click **Listen** to open the current song’s page.<br>
-  点击 **Listen** 按钮即可跳转到当前歌曲页，一起听。
 
 ### Requirements
 

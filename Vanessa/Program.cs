@@ -10,7 +10,6 @@ using DiscordRPC;
 using DiscordRPC.Helper;
 using Kxnrl.Vanessa.Models;
 using Kxnrl.Vanessa.Players;
-using Button = DiscordRPC.Button;
 
 namespace Kxnrl.Vanessa;
 
@@ -285,28 +284,15 @@ internal class Program
 
                     rpc.Timestamps = new Timestamps(start, start.Add(TimeSpan.FromSeconds(info.Duration)));
 
+                    var cover = info.Cover.NormalizeCoverUrl();
                     rpc.Assets = new Assets
                     {
                         // fall back to Discord's default artwork when the cover url exceeds the limit
-                        LargeImageKey  = info.Cover.WithinLength(MaxRpcImageKeyBytes) ? info.Cover : string.Empty,
+                        LargeImageKey  = cover.WithinLength(MaxRpcImageKeyBytes) ? cover : string.Empty,
                         LargeImageText = $"💿 {info.Album}".TruncateByUtf8Bytes(MaxRpcTextBytes),
                         SmallImageKey  = "timg",
                         SmallImageText = player.Name,
                     };
-
-                    rpc.Buttons =
-                    [
-                        new Button
-                        {
-                            Label = "🎧 Listen",
-                            Url   = info.Url,
-                        },
-                        new Button
-                        {
-                            Label = "👏 View App on GitHub",
-                            Url   = "https://github.com/Kxnrl/NetEase-Cloud-Music-DiscordRPC",
-                        },
-                    ];
                 });
 
                 sentIdentity  = info.Identity;
