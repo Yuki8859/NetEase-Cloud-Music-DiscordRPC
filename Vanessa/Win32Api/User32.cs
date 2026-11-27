@@ -58,8 +58,13 @@ internal static class User32
     private static string GetWindowTitle(IntPtr hwnd)
     {
         var length = GetWindowTextLength(hwnd);
-        var sb     = new StringBuilder(256);
-        GetWindowText(hwnd, sb, length + 1);
+        if (length <= 0)
+        {
+            return string.Empty;
+        }
+
+        var sb = new StringBuilder(length + 1);
+        GetWindowText(hwnd, sb, sb.Capacity);
 
         return sb.ToString();
     }

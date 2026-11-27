@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace Kxnrl.Vanessa.Win32Api;
 
@@ -8,7 +9,12 @@ internal static class Memory
 {
     public static bool FindPattern(string pattern, int processId, nint address, out nint pointer)
     {
-        var memory = new ProcessMemory(processId);
+        using var memory = new ProcessMemory(processId);
+        if (memory.IsInvalid)
+        {
+            pointer = nint.Zero;
+            return false;
+        }
 
         var ntOffset = memory.ReadInt32(address, 0x3C);
         var ntHeader = address + ntOffset;
@@ -132,20 +138,26 @@ internal static class Memory
     }
 }
 
-internal sealed class ProcessMemory
+internal sealed class ProcessMemory : SafeHandleZeroOrMinusOneIsInvalid
 {
-    private readonly nint _process;
+    public ProcessMemory(nint process) : base(ownsHandle: false)
+        => SetHandle(process);
 
-    public ProcessMemory(nint process)
-        => _process = process;
+    public ProcessMemory(int processId) : base(ownsHandle: true)
+        => SetHandle(OpenProcess(0x0010, IntPtr.Zero, processId));
 
-    public ProcessMemory(int processId)
-        => _process = OpenProcess(0x0010, IntPtr.Zero, processId);
+    protected override bool ReleaseHandle()
+        => CloseHandle(handle);
 
     public byte[] ReadBytes(IntPtr offset, int length)
     {
+        if (length <= 0 || IsInvalid || IsClosed)
+        {
+            return [];
+        }
+
         var bytes = new byte[length];
-        ReadProcessMemory(_process, offset, bytes, length, IntPtr.Zero);
+        ReadProcessMemory(this, offset, bytes, length, IntPtr.Zero);
 
         return bytes;
     }
@@ -172,7 +184,10 @@ internal sealed class ProcessMemory
         => BitConverter.ToUInt32(ReadBytes(IntPtr.Add(address, offset), 4), 0);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool ReadProcessMemory(IntPtr pHandle, IntPtr address, byte[] buffer, int size, IntPtr bytesRead);
+    private static extern bool ReadProcessMemory(ProcessMemory pHandle, IntPtr address, byte[] buffer, int size, IntPtr bytesRead);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(nint hObject);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr OpenProcess(int dwDesiredAccess, IntPtr bInheritHandle, int dwProcessId);

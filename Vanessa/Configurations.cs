@@ -17,9 +17,12 @@ internal class Configurations
 
         _path = Path.Combine(dir, "config.json");
 
-        IsFirstLoad = File.Exists(_path);
+        IsFirstLoad = !File.Exists(_path);
 
-        File.WriteAllText(_path, "{}", Encoding.UTF8);
+        if (IsFirstLoad)
+        {
+            File.WriteAllText(_path, "{}", Encoding.UTF8);
+        }
     }
 
     public void Save()

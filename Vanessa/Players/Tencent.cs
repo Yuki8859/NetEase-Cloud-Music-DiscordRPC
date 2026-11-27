@@ -53,30 +53,36 @@ internal sealed class Tencent : IMusicPlayer
                 continue;
             }
 
-            var process = new ProcessMemory(pid);
             var address = module.BaseAddress;
-
-            if (Memory.FindPattern(CurrentSongInfoPattern, pid, address, out var patternAddress))
+            _process = new ProcessMemory(pid);
+            try
             {
-                var currentSongAddress = process.ReadInt32(patternAddress, 1);
-                _currentSongInfoAddress = currentSongAddress;
+                if (Memory.FindPattern(CurrentSongInfoPattern, pid, address, out var patternAddress))
+                {
+                    _currentSongInfoAddress = _process.ReadInt32(patternAddress, 1);
+                }
+
+                if (_currentSongInfoAddress == 0)
+                {
+                    throw new EntryPointNotFoundException("_currentSongInfoAddress is 0");
+                }
+
+                return;
             }
-
-            _process = process;
-
-            break;
+            catch
+            {
+                _process.Dispose();
+                throw;
+            }
         }
 
-        if (_process is null)
-        {
-            throw new EntryPointNotFoundException("Failed to find process");
-        }
-
-        if (_currentSongInfoAddress == 0)
-        {
-            throw new EntryPointNotFoundException("_currentSongInfoAddress is 0");
-        }
+        throw new EntryPointNotFoundException("Failed to find process");
     }
+
+    public string Name => "QQ Music";
+
+    public void Dispose()
+        => _process.Dispose();
 
     public bool Validate(int pid)
         => _pid == pid;
@@ -131,7 +137,7 @@ internal sealed class Tencent : IMusicPlayer
     {
         var strLength = _process.ReadInt32(address, 0x10);
 
-        if (strLength == 0)
+        if (strLength is <= 0 or > 4096)
         {
             return string.Empty;
         } // small string optimization

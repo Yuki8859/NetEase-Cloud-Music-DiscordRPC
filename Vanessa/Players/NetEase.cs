@@ -54,44 +54,50 @@ internal sealed class NetEase : IMusicPlayer
                 continue;
             }
 
-            var process = new ProcessMemory(pid);
             var address = module.BaseAddress;
-
-            if (Memory.FindPattern(AudioPlayerPattern, pid, address, out var app))
+            _process = new ProcessMemory(pid);
+            try
             {
-                var textAddress  = nint.Add(app, 3);
-                var displacement = process.ReadInt32(textAddress);
+                if (Memory.FindPattern(AudioPlayerPattern, pid, address, out var app))
+                {
+                    var textAddress  = nint.Add(app, 3);
+                    var displacement = _process.ReadInt32(textAddress);
+                    _audioPlayerPointer = textAddress + displacement + sizeof(int);
+                }
 
-                _audioPlayerPointer = textAddress + displacement + sizeof(int);
+                if (_audioPlayerPointer == nint.Zero)
+                {
+                    throw new EntryPointNotFoundException("Failed to find AudioPlayer");
+                }
+
+                if (Memory.FindPattern(AudioSchedulePattern, pid, address, out var asp))
+                {
+                    var textAddress  = nint.Add(asp, 4);
+                    var displacement = _process.ReadInt32(textAddress);
+                    _schedulePointer = textAddress + displacement + sizeof(int);
+                }
+
+                if (_schedulePointer == nint.Zero)
+                {
+                    throw new EntryPointNotFoundException("Failed to find Scheduler");
+                }
+
+                return;
             }
-
-            if (Memory.FindPattern(AudioSchedulePattern, pid, address, out var asp))
+            catch
             {
-                var textAddress  = nint.Add(asp, 4);
-                var displacement = process.ReadInt32(textAddress);
-                _schedulePointer = textAddress + displacement + sizeof(int);
+                _process.Dispose();
+                throw;
             }
-
-            _process = process;
-
-            break;
         }
 
-        if (_audioPlayerPointer == nint.Zero)
-        {
-            throw new EntryPointNotFoundException("Failed to find AudioPlayer");
-        }
-
-        if (_schedulePointer == nint.Zero)
-        {
-            throw new EntryPointNotFoundException("Failed to find Scheduler");
-        }
-
-        if (_process is null)
-        {
-            throw new EntryPointNotFoundException("Failed to find process");
-        }
+        throw new EntryPointNotFoundException("Failed to find process");
     }
+
+    public string Name => "NetEase CloudMusic";
+
+    public void Dispose()
+        => _process.Dispose();
 
     public bool Validate(int pid)
         => pid == _pid;
@@ -205,6 +211,10 @@ internal sealed class NetEase : IMusicPlayer
         var strPtr = audioPlayInfo + 0x10;
 
         var strLength = _process.ReadInt64((nint) strPtr, 0x10);
+        if (strLength is <= 0 or > 4096)
+        {
+            return string.Empty;
+        }
 
         // small string optimization
         byte[] strBuffer;
@@ -221,7 +231,8 @@ internal sealed class NetEase : IMusicPlayer
 
         var str = Encoding.UTF8.GetString(strBuffer);
 
-        return string.IsNullOrEmpty(str) ? string.Empty : str[..str.IndexOf('_')];
+        var sep = str.IndexOf('_');
+        return sep >= 0 ? str[..sep] : str;
     }
 
 #endregion
