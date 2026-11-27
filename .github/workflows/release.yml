@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags: [ "v*" ]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish win-x64 executable
+        shell: pwsh
+        run: |
+          $version = $env:RELEASE_TAG.Substring(1)
+          if (!$version) { throw "The release tag must include a version after v." }
+          dotnet publish Vanessa/Vanessa.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true "-p:Version=$version" -o publish
+
+      - name: Create GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$env:RELEASE_TAG" publish/MusicRpc.exe --title "$env:RELEASE_TAG" --generate-notes

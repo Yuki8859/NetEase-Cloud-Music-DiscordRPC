@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Reflection;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,6 +16,7 @@ namespace Kxnrl.Vanessa;
 
 internal class Program
 {
+    private const string AppTitle = "Music Discord RPC";
     private const string NetEaseAppId = "481562643958595594";
     private const string TencentAppId = "903485504899665990";
 
@@ -31,6 +33,18 @@ internal class Program
     private const int    ClearDebounceLoops   = 6;    // ~1.4s at 233ms/loop: absorbs transient nulls while the player rewrites playingList on song switch
     private const double SeekThresholdSeconds = 3.0;  // playback position drift beyond this means the user sought / track wrapped / long rebuffer
     private const int    ResyncIntervalMs     = 5000; // periodic resync while nothing changed: self-heals dropped updates and accumulated drift
+
+    private static string GetDisplayVersion()
+    {
+        var assembly = typeof(Program).Assembly;
+        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            version = assembly.GetName().Version?.ToString(3);
+        }
+
+        return string.IsNullOrWhiteSpace(version) ? string.Empty : $"v{version}";
+    }
 
     [STAThread]
     private static int Main()
@@ -61,10 +75,14 @@ internal class Program
             return -1;
         }
 
+        var version = GetDisplayVersion();
+        var trayTitle = version.Length == 0 ? AppTitle : $"{AppTitle} {version}";
         using var notifyMenu = new ContextMenuStrip();
 
         var exitButton = new ToolStripMenuItem("Exit");
         var autoButton = new ToolStripMenuItem("AutoStart" + "    " + (Win32Api.AutoStart.Check() ? "√" : "✘"));
+        notifyMenu.Items.Add(new ToolStripMenuItem(trayTitle) { Enabled = false });
+        notifyMenu.Items.Add(new ToolStripSeparator());
         notifyMenu.Items.Add(autoButton);
         notifyMenu.Items.Add(exitButton);
 
@@ -72,7 +90,7 @@ internal class Program
         {
             BalloonTipIcon   = ToolTipIcon.Info,
             ContextMenuStrip = notifyMenu,
-            Text             = "Music Discord RPC",
+            Text             = trayTitle[..Math.Min(trayTitle.Length, 127)],
             Icon             = AppResource.icon,
             Visible          = true,
         };
@@ -114,7 +132,7 @@ internal class Program
                     {
                         try
                         {
-                            notifyIcon.ShowBalloonTip(5000, notifyIcon.Text, message, ToolTipIcon.Warning);
+                            notifyIcon.ShowBalloonTip(5000, AppTitle, message, ToolTipIcon.Warning);
                         }
                         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
                         {
