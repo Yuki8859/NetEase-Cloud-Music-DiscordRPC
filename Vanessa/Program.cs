@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using DiscordRPC;
 using DiscordRPC.Helper;
+using Kxnrl.Vanessa.Lyrics;
 using Kxnrl.Vanessa.Models;
 using Kxnrl.Vanessa.Players;
 
@@ -24,50 +25,74 @@ internal class Program
     private const int MaxRpcTextBytes     = 128;
     private const int MaxRpcImageKeyBytes = 256;
 
-    // Issue #44: state-driven presence updates.
-    // Transmit immediately when the song / pause state / timeline actually
-    // changes, plus a periodic resync as a safety net, instead of
-    // unconditionally every loop (which defeated the library's
-    // SkipIdenticalPresence via jittering UtcNow-based timestamps and flooded
-    // the Discord client, which only picks up refreshes every ~2-3s).
+    // Playback changes are immediate. Lyric-only updates and periodic resyncs have separate intervals.
     private const int    ClearDebounceLoops   = 6;    // ~1.4s at 233ms/loop: absorbs transient nulls while the player rewrites playingList on song switch
     private const double SeekThresholdSeconds = 3.0;  // playback position drift beyond this means the user sought / track wrapped / long rebuffer
     private const int    ResyncIntervalMs     = 5000; // periodic resync while nothing changed: self-heals dropped updates and accumulated drift
+    private const int LyricsMinUpdateIntervalMs = 2500;
+    private const int LyricsResyncIntervalMs    = 15000;
+    private const string LyricsMenuLabel = "Lyrics (Experimental)    ";
+    private static int _lyricsRevision;
 
-    private static string GetDisplayVersion()
+    private static string GetVersion()
     {
         var assembly = typeof(Program).Assembly;
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         if (string.IsNullOrWhiteSpace(version))
         {
-            version = assembly.GetName().Version?.ToString(3);
+            version = assembly.GetName().Version?.ToString();
         }
 
-        return string.IsNullOrWhiteSpace(version) ? string.Empty : $"v{version}";
+        return version ?? string.Empty;
+    }
+
+    private static string FormatLargeImageText(PlayerInfo info, bool showingLyric)
+    {
+        if (showingLyric)
+        {
+            var hasArtists = !string.IsNullOrWhiteSpace(info.Artists);
+            if (string.IsNullOrWhiteSpace(info.Album) ||
+                string.Equals(info.Album.Trim(), info.Title.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return hasArtists ? $"🎤 {info.Artists}".TruncateByUtf8Bytes(MaxRpcTextBytes) : string.Empty;
+            }
+
+            if (hasArtists)
+            {
+                return $"🎤 {info.Artists} · {info.Album}".TruncateByUtf8Bytes(MaxRpcTextBytes);
+            }
+        }
+
+        return $"💿 {info.Album}".TruncateByUtf8Bytes(MaxRpcTextBytes);
     }
 
     [STAThread]
     private static int Main()
     {
-        // check run once
-        using var mutex = new Mutex(false, "MusicDiscordRpc", out var allow);
-
-        if (!allow)
+        var version = GetVersion();
+        using var mutex = SingleInstance.TryAcquire(version, out var tookOver, out var error);
+        if (mutex is null)
         {
-            MessageBox.Show("MusicDiscordRpc is already running.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-
+            MessageBox.Show(error, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return -1;
         }
 
-        if (Constants.GlobalConfig.IsFirstLoad)
+        var config = Constants.GlobalConfig;
+        // Even revisions mean off, odd revisions mean on. The worker reads both in one snapshot.
+        _lyricsRevision = config.ExperimentalLyrics ? 1 : 0;
+        if (tookOver ? Win32Api.AutoStart.HasEntry() && !Win32Api.AutoStart.Check() : config.IsFirstLoad)
         {
             Win32Api.AutoStart.Set(true);
         }
 
+        RpcStatusDisplay.Install();
         using var netEase = new DiscordRpcClient(NetEaseAppId);
         using var tencent = new DiscordRpcClient(TencentAppId);
         netEase.Initialize();
         tencent.Initialize();
+        // The library's equality check cannot see the display type added during serialization.
+        netEase.SkipIdenticalPresence = false;
+        tencent.SkipIdenticalPresence = false;
 
         if (!netEase.IsInitialized || !tencent.IsInitialized)
         {
@@ -75,15 +100,16 @@ internal class Program
             return -1;
         }
 
-        var version = GetDisplayVersion();
-        var trayTitle = version.Length == 0 ? AppTitle : $"{AppTitle} {version}";
+        var trayTitle = version.Length == 0 ? AppTitle : $"{AppTitle} v{version}";
         using var notifyMenu = new ContextMenuStrip();
 
         var exitButton = new ToolStripMenuItem("Exit");
         var autoButton = new ToolStripMenuItem("AutoStart" + "    " + (Win32Api.AutoStart.Check() ? "√" : "✘"));
+        var lyricsButton = new ToolStripMenuItem(LyricsMenuLabel + (config.ExperimentalLyrics ? "√" : "✘"));
         notifyMenu.Items.Add(new ToolStripMenuItem(trayTitle) { Enabled = false });
         notifyMenu.Items.Add(new ToolStripSeparator());
         notifyMenu.Items.Add(autoButton);
+        notifyMenu.Items.Add(lyricsButton);
         notifyMenu.Items.Add(exitButton);
 
         using var notifyIcon = new NotifyIcon()
@@ -104,6 +130,14 @@ internal class Program
             Win32Api.AutoStart.Set(!x);
 
             autoButton.Text = "AutoStart" + "    " + (Win32Api.AutoStart.Check() ? "√" : "✘");
+        };
+
+        lyricsButton.Click += (_, _) =>
+        {
+            config.ExperimentalLyrics = !config.ExperimentalLyrics;
+            config.Save();
+            lyricsButton.Text = LyricsMenuLabel + (config.ExperimentalLyrics ? "√" : "✘");
+            Interlocked.Increment(ref _lyricsRevision);
         };
 
         using var stopping = new CancellationTokenSource();
@@ -158,6 +192,9 @@ internal class Program
         // Snapshot of the presence Discord is currently displaying.
         // sentIdentity == null means nothing is displayed (cleared or never set).
         string? sentIdentity = null;
+        string? sentStateText = null;
+        var     sentStatusDisplayType = StatusDisplayType.Name;
+        var     sentLyricsRevision = 0;
         double  sentSchedule = 0;
         double  sentDuration = 0;
         long    lastSendTick = Environment.TickCount64 - ResyncIntervalMs;
@@ -197,6 +234,7 @@ internal class Program
                         // Clear the old app even if constructing the replacement fails.
                         lastRpcClient.ClearPresence();
                         sentIdentity = null;
+                        sentStateText = null;
                         lastRpcClient = null;
                     }
 
@@ -251,6 +289,7 @@ internal class Program
                     lastRpcClient?.ClearPresence();
 
                     sentIdentity  = null;
+                    sentStateText = null;
                     lastRpcClient = null;
                 }
 
@@ -270,6 +309,7 @@ internal class Program
                     rpcClient.ClearPresence();
 
                     sentIdentity = null;
+                    sentStateText = null;
                     lastSendTick = now;
                 }
             }
@@ -279,7 +319,7 @@ internal class Program
                 // otherwise resync every few seconds as a safety net so a dropped
                 // update or accumulated drift heals itself.
                 var songChanged     = !string.Equals(sentIdentity, info.Identity, StringComparison.Ordinal);
-                var durationChanged = !songChanged && Math.Abs(info.Duration - sentDuration) > 1.0;
+                var durationChanged = info.Duration != sentDuration;
 
                 // Seek detection: playback advances linearly, so predict the position
                 // from the last send; drift beyond the threshold means the user sought,
@@ -287,14 +327,26 @@ internal class Program
                 var predicted = sentSchedule + ((now - lastSendTick) / 1000.0);
                 var seeked    = !songChanged && Math.Abs(info.Schedule - predicted) > SeekThresholdSeconds;
 
-                if (!songChanged && !durationChanged && !seeked && now - lastSendTick < ResyncIntervalMs)
+                var revision = Volatile.Read(ref _lyricsRevision);
+                var lyricsEnabled = (revision & 1) != 0;
+                var lyricLine = lyricsEnabled ? LyricService.TryGetLyric(player.Kind, info.Identity, info.Schedule) : null;
+                var targetDisplayType = lyricLine is not null ? StatusDisplayType.State : StatusDisplayType.Name;
+                var stateText = (lyricLine is null ? $"🎤 {info.Artists}" : lyricLine).TruncateByUtf8Bytes(MaxRpcTextBytes);
+                var elapsed = now - lastSendTick;
+                var lyricsChanged = lyricsEnabled && stateText != sentStateText && elapsed >= LyricsMinUpdateIntervalMs;
+                var displayTypeChanged = targetDisplayType != sentStatusDisplayType;
+                var resyncDue = elapsed >= (lyricsEnabled ? LyricsResyncIntervalMs : ResyncIntervalMs);
+
+                if (!songChanged && !durationChanged && !seeked && revision == sentLyricsRevision &&
+                    !displayTypeChanged && !lyricsChanged && !resyncDue)
                 {
                     return;
                 }
+                RpcStatusDisplay.Set(targetDisplayType);
                 rpcClient.Update(rpc =>
                 {
                     rpc.Details = $"🎵 {info.Title}".TruncateByUtf8Bytes(MaxRpcTextBytes);
-                    rpc.State   = $"🎤 {info.Artists}".TruncateByUtf8Bytes(MaxRpcTextBytes);
+                    rpc.State   = stateText;
                     rpc.Type    = ActivityType.Listening;
 
                     // single UtcNow sample so end - start == Duration exactly
@@ -307,13 +359,16 @@ internal class Program
                     {
                         // fall back to Discord's default artwork when the cover url exceeds the limit
                         LargeImageKey  = cover.WithinLength(MaxRpcImageKeyBytes) ? cover : string.Empty,
-                        LargeImageText = $"💿 {info.Album}".TruncateByUtf8Bytes(MaxRpcTextBytes),
+                        LargeImageText = FormatLargeImageText(info, lyricLine is not null),
                         SmallImageKey  = "timg",
                         SmallImageText = player.Name,
                     };
                 });
 
                 sentIdentity  = info.Identity;
+                sentStateText = stateText;
+                sentStatusDisplayType = targetDisplayType;
+                sentLyricsRevision = revision;
                 sentSchedule  = info.Schedule;
                 sentDuration  = info.Duration;
                 lastSendTick  = now;

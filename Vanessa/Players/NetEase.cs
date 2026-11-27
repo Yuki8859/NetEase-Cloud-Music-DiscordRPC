@@ -95,6 +95,7 @@ internal sealed class NetEase : IMusicPlayer
     }
 
     public string Name => "NetEase CloudMusic";
+    public PlayerKind Kind => PlayerKind.NetEase;
 
     public void Dispose()
         => _process.Dispose();
@@ -166,7 +167,7 @@ internal sealed class NetEase : IMusicPlayer
 
         _cachedIdentity = identity;
         _cachedTitle    = track.Name;
-        _cachedArtists  = string.Join(',', track.Artists.Select(x => x.Singer));
+        _cachedArtists  = string.Join(" / ", track.Artists.Select(x => x.Singer).Where(x => !string.IsNullOrWhiteSpace(x)));
         _cachedAlbum    = track.Album?.Name ?? string.Empty;
         _cachedCover    = track.Album?.GetCoverUrl() ?? string.Empty;
 

@@ -1,71 +1,54 @@
 using System;
+using System.Diagnostics;
+using System.IO;
 using Microsoft.Win32;
 
 namespace Kxnrl.Vanessa.Win32Api;
 
 internal static class AutoStart
 {
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string ValueName = "NCM-DiscordRpc";
+
+    internal static string GetExePath() => Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "MusicRpc.exe");
+
     internal static void Set(bool enable)
     {
         try
         {
-            // Open Base Key.
-            using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64)
-                                           .OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
-
-            if (baseKey == null)
-            {
-                // wtf?
-                Console.WriteLine(@"Cannot find Software\Microsoft\Windows\CurrentVersion\Run");
-
-                return;
-            }
-
+            using var hive = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64);
+            using var key = enable ? hive.CreateSubKey(RunKey) : hive.OpenSubKey(RunKey, writable: true);
             if (enable)
-
             {
-                baseKey.SetValue("NCM-DiscordRpc", $"{AppContext.BaseDirectory}MusicRpc.exe");
-                Console.WriteLine("AutoStartup has been set.");
+                key?.SetValue(ValueName, GetExePath());
             }
             else
             {
-                baseKey.DeleteValue("NCM-DiscordRpc", false);
-                Console.WriteLine("AutoStartup has been deleted.");
+                key?.DeleteValue(ValueName, throwOnMissingValue: false);
             }
         }
-        catch (Exception e)
+        catch (Exception ex)
         {
-            Console.WriteLine($"Failed to set autostartup: {e.Message}");
+            Debug.WriteLine(ex);
         }
     }
 
-    public static bool Check()
+    internal static bool Check() => string.Equals(ReadEntry(), GetExePath(), StringComparison.OrdinalIgnoreCase);
+
+    internal static bool HasEntry() => !string.IsNullOrEmpty(ReadEntry());
+
+    private static string? ReadEntry()
     {
         try
         {
-            // Open Base Key.
-            using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64)
-                                           .OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
-
-            if (baseKey == null)
-            {
-                // wtf?
-                Console.WriteLine(@"Cannot find Software\Microsoft\Windows\CurrentVersion\Run");
-
-                return false;
-            }
-
-            var ace = baseKey.GetValue("NCM-DiscordRpc");
-
-            var exe = $"{AppContext.BaseDirectory}MusicRpc.exe";
-
-            return exe.Equals(ace);
+            using var hive = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64);
+            using var key = hive.OpenSubKey(RunKey, writable: false);
+            return key?.GetValue(ValueName) as string;
         }
-        catch (Exception e)
+        catch (Exception ex)
         {
-            Console.WriteLine($"Failed to set autostartup: {e.Message}");
+            Debug.WriteLine(ex);
+            return null;
         }
-
-        return false;
     }
 }

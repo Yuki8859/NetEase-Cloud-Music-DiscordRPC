@@ -80,6 +80,7 @@ internal sealed class Tencent : IMusicPlayer
     }
 
     public string Name => "QQ Music";
+    public PlayerKind Kind => PlayerKind.Tencent;
 
     public void Dispose()
         => _process.Dispose();
