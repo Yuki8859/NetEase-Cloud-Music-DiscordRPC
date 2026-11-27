@@ -340,7 +340,7 @@ internal class Program
                 var revision = Volatile.Read(ref _lyricsRevision);
                 var lyricsEnabled = (revision & 1) != 0;
                 var lyricLine = lyricsEnabled ? LyricService.TryGetLyric(player.Kind, info.Identity, info.Schedule) : null;
-                var targetDisplayType = lyricLine is not null ? StatusDisplayType.State : StatusDisplayType.Name;
+                var targetDisplayType = lyricLine is not null ? StatusDisplayType.State : StatusDisplayType.Details;
                 var stateText = (lyricLine is null ? $"🎤 {info.Artists}" : lyricLine).TruncateByUtf8Bytes(MaxRpcTextBytes);
                 var elapsed = now - lastSendTick;
                 var lyricsChanged = lyricsEnabled && stateText != sentStateText && elapsed >= LyricsMinUpdateIntervalMs;

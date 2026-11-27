@@ -6,8 +6,8 @@
   将网易云音乐或 QQ 音乐的播放动态同步到 Discord Rich Presence。
 * Show playback status and progress in real time.<br>
   实时显示播放状态和进度。
-* Turn on `Lyrics (Experimental)` in the tray menu to show the current lyric in your Discord activity and the member list. Each new line replaces the previous one, with lyric-only updates sent at most once every 2.5 seconds. Discord does not support scrolling text in this status.<br>
-  在托盘菜单中开启 `Lyrics (Experimental)` 后，Discord 活动和成员列表都会显示当前歌词。歌词逐句替换，单纯的歌词变化约每 2.5 秒最多推送一次。Discord 的状态显示不支持跑马灯动画。
+* The Discord member list shows the current song title by default. Turn on `Lyrics (Experimental)` in the tray menu to show the current lyric in your activity and the member list whenever a line matches. The member list shows the song title when no line matches. Lyric-only updates are sent at most once every 2.5 seconds. Discord does not support scrolling text in this status.<br>
+  Discord 成员列表默认显示当前歌名。在托盘菜单开启 `Lyrics (Experimental)` 后，Discord 活动和成员列表会显示当前歌词。没有匹配歌词时，成员列表仍显示歌名。歌词逐句替换，单纯的歌词变化约每 2.5 秒最多推送一次。Discord 的状态显示不支持跑马灯动画。
 * Launching a newer version automatically closes older running copies and updates the startup path if AutoStart is enabled. An equal or newer running version keeps running.<br>
   启动新版会自动接管运行中的旧版，并在已开启自启时更新自启路径。已运行的同版或更高版本会继续运行。
 

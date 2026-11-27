@@ -8,7 +8,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>MusicRpc</AssemblyName>
     <RootNamespace>Kxnrl.Vanessa</RootNamespace>
-    <Version>3.2.1</Version>
+    <Version>3.2.2</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PackageProjectUrl>https://github.com/Kxnrl/NetEase-Cloud-Music-DiscordRPC</PackageProjectUrl>
     <Copyright>©2026 Kyle</Copyright>
