@@ -121,6 +121,16 @@ internal class Program
             Visible          = true,
         };
 
+        notifyIcon.MouseUp += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                // Give the menu foreground focus so a click outside dismisses it.
+                Win32Api.User32.SetForegroundWindow(notifyMenu.Handle);
+                notifyMenu.Show(Cursor.Position);
+            }
+        };
+
         exitButton.Click += (_, _) => Application.ExitThread();
 
         autoButton.Click += (_, _) =>

@@ -19,6 +19,9 @@ internal static class User32
     private static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
+    internal static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
     private static extern IntPtr GetDesktopWindow();
 
     [DllImport("user32.dll")]
